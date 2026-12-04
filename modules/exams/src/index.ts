@@ -70,6 +70,8 @@ export {
   getTotalRootTaskPoints
 } from './utils/task-tree.js';
 
+export { resolveAllowedPointStep, isPointStepValid, assertExamPointStep, assertExistingScoresFitPointStep } from './utils/point-step.js';
+
 // Use cases
 export * from './use-cases/create-exam.use-case.js';
 export * from './use-cases/import-exam-definition.use-case.js';

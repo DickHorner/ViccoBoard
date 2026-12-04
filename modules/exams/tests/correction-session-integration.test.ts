@@ -14,6 +14,8 @@ import { RecordCorrectionUseCase } from '../src/use-cases/record-correction.use-
 import { ExportCorrectionSessionArtifactsUseCase } from '../src/use-cases/export-correction-session.use-case';
 import { ImportKbrCorrectionBundleUseCase } from '../src/use-cases/import-kbr-correction-bundle.use-case';
 import { loadDefaultCorrectionSessionRulePack } from '../src/rule-packs/loader';
+import { parseExamDefinition } from '../src/use-cases/import-exam-definition.use-case';
+import { assertExistingScoresFitPointStep } from '../src/utils/point-step';
 
 /**
  * Domain-agnostic factory for task nodes.
@@ -289,4 +291,84 @@ describe('Correction Session Integration (Domain-Agnostic)', () => {
     expect(contract.rules.taskSelection).toBe('leaf-only');
     expect(contract.scoringUnits.find(su => su.id === 'task-1.score')).toBeUndefined();
   });
+
+  it.each([undefined, 0.5])('roundtrips half-point criteria with pointStep %s', async (pointStep) => {
+    const template = parseExamDefinition({
+      format: 'viccoboard-exam',
+      version: 1,
+      title: 'Half-point regression',
+      assessmentFormat: 'test',
+      tasks: [
+        { title: 'Task A', criteria: [{ text: 'Criterion A', points: 1.5 }, { text: 'Criterion B', points: 2.5 }] },
+        { title: 'Task B', criteria: [{ text: 'Criterion C', points: 2.5 }] }
+      ]
+    });
+    const exam = await examRepo.create({
+      ...template,
+      kind: 'exam',
+      structure: { ...template.structure, pointStep },
+      candidates: [{ id: 'half-candidate', examId: template.id, firstName: 'Test', lastName: 'Candidate' }]
+    });
+    expect(exam.gradingKey.roundingRule.decimalPlaces).toBe(0);
+    expect(exam.structure.pointStep).toBe(pointStep);
+    const sessionId = 'half-point-session';
+    const { contract, localReferenceMap } = exportUseCase.execute({ exam, sessionId }).artifact;
+    expect(contract.metadata).toMatchObject({ allowedPointStep: 0.5 });
+    expect(contract.scoringUnits).toHaveLength(2);
+    expect(contract.scoringUnits[0].metadata).toMatchObject({
+      allowedPointStep: 0.5,
+      criteria: [{ points: 1.5, pointsStep: 0.5 }, { points: 2.5, pointsStep: 0.5 }]
+    });
+    expect(contract.scoringUnits[1].metadata).toMatchObject({
+      allowedPointStep: 0.5,
+      criteria: [{ points: 2.5, pointsStep: 0.5 }]
+    });
+
+    const chatRef = Object.keys(localReferenceMap.candidateIdByChatRef)[0];
+    const sessionMap = {
+      examId: exam.id,
+      sessionId,
+      candidateIdByChatRef: localReferenceMap.candidateIdByChatRef,
+      taskIdByRef: localReferenceMap.taskIdByRef
+    };
+    const [taskA, taskB] = exam.structure.tasks;
+    const taskARef = Object.keys(sessionMap.taskIdByRef).find(ref => sessionMap.taskIdByRef[ref] === taskA.id)!;
+    const taskBRef = Object.keys(sessionMap.taskIdByRef).find(ref => sessionMap.taskIdByRef[ref] === taskB.id)!;
+    const bundle: Exams.KbrCorrectionImportBundle = {
+      contract,
+      chatRef,
+      importedTaskScores: [
+        { taskId: taskARef, scoringUnitId: contract.scoringUnits[0].id, criterionId: taskA.criteria[0].id, points: 1.5, maxPoints: 1.5 },
+        { taskId: taskARef, scoringUnitId: contract.scoringUnits[0].id, criterionId: taskA.criteria[1].id, points: 2, maxPoints: 2.5, comment: 'One required detail is missing.', evidenceIds: ['half-evidence-b'] },
+        { taskId: taskBRef, scoringUnitId: contract.scoringUnits[1].id, criterionId: taskB.criteria[0].id, points: 0.5, maxPoints: 2.5, comment: 'Only one required detail is present.', evidenceIds: ['half-evidence-c'] }
+      ],
+      evidence: [
+        { id: 'half-evidence-b', kind: 'structured', value: 'One detail is missing.', taskRef: taskARef, scoringUnitId: contract.scoringUnits[0].id, criterionId: taskA.criteria[1].id, defectStatement: 'Required detail omitted.', explanation: 'The response lacks the required detail.' },
+        { id: 'half-evidence-c', kind: 'structured', value: 'Only one detail is present.', taskRef: taskBRef, scoringUnitId: contract.scoringUnits[1].id, criterionId: taskB.criteria[0].id, defectStatement: 'Several required details omitted.', explanation: 'The response includes only one required detail.' }
+      ]
+    };
+    await importUseCase.execute({ examId: exam.id, sessionId, sessionMap, bundle });
+    const correction = await correctionRepo.findByExamAndCandidate(exam.id, 'half-candidate');
+    expect(correction?.totalPoints).toBe(4);
+    expect(correction?.taskScores.map(score => score.points)).toEqual([3.5, 0.5]);
+    expect(correction?.taskScores[0].criterionScores?.map(score => score.points)).toEqual([1.5, 2]);
+    expect(correction?.taskScores[1].criterionScores?.map(score => score.points)).toEqual([0.5]);
+
+    const invalidBundle = {
+      ...bundle,
+      importedTaskScores: bundle.importedTaskScores.map((score, index) =>
+        index === 1 ? { ...score, points: 1.75 } : score)
+    };
+    await expect(importUseCase.execute({ examId: exam.id, sessionId, sessionMap, bundle: invalidBundle }))
+      .rejects.toThrow('violates allowed point step');
+    expect(await correctionRepo.findByExamAndCandidate(exam.id, 'half-candidate')).toEqual(correction);
+
+    const corrections = await correctionRepo.findByExam(exam.id);
+    expect(() => assertExistingScoresFitPointStep(corrections, 1)).toThrow('vorhandenen Bewertungen');
+    expect(() => assertExistingScoresFitPointStep(corrections, 0.5)).not.toThrow();
+    await examRepo.update(exam.id, { structure: { ...exam.structure, pointStep: 0.5 } });
+    expect((await examRepo.findById(exam.id))?.structure.pointStep).toBe(0.5);
+    expect(await correctionRepo.findByExamAndCandidate(exam.id, 'half-candidate')).toEqual(correction);
+  });
+
 });

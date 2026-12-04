@@ -13,6 +13,7 @@
     </div>
 
     <Message v-if="saveError" severity="error" role="alert">{{ saveError }}</Message>
+    <Message v-if="!store.pointsAreValid" severity="warn" role="alert">Aufgaben- und Kriterienpunkte müssen zur gewählten Punkteschrittweite passen.</Message>
     <div v-if="!isLoading" class="builder-content">
       <section class="section">
         <h2>Prüfungsdetails</h2>
@@ -356,6 +357,15 @@
             <input :value="store.totalPoints" type="number" min="0" step="1" readonly />
           </div>
           <div class="form-group">
+            <label for="exam-point-step">Punkteschrittweite</label>
+            <select id="exam-point-step" v-model.number="store.pointStep">
+              <option :value="1">1 Punkt</option>
+              <option :value="0.5">0,5 Punkte</option>
+              <option :value="0.1">0,1 Punkte</option>
+              <option v-if="![1, 0.5, 0.1].includes(store.pointStep)" :value="store.pointStep">{{ store.pointStep }} Punkte</option>
+            </select>
+          </div>
+          <div class="form-group">
             <label>Rundung</label>
             <select v-model="roundingRuleType">
               <option value="up">Aufrunden</option>
@@ -438,7 +448,9 @@ import Message from 'openvue/message';
 import { Exams, type ClassGroup, type Student } from '@viccoboard/core';
 import {
   KBR_GRADING_PRESETS,
-  GradingKeyService
+  GradingKeyService,
+  assertExistingScoresFitPointStep,
+  resolveAllowedPointStep
 } from '@viccoboard/exams';
 import { createUuid as uuidv4 } from '@/utils/uuid';
 import { getSportBridge, initializeSportBridge } from '../composables/useSportBridge';
@@ -469,6 +481,7 @@ const sportBridge = getSportBridge();
 const studentsBridge = getStudentsBridge();
 const {
   examRepository,
+  correctionEntryRepository,
   updateGradingKey,
   revertGradingKey
 } = useExamsBridge();
@@ -740,7 +753,19 @@ async function persistExam(): Promise<Exams.Exam> {
   };
 
   if (isEditing.value) {
-    if (updateGradingKey) {
+    const previousExam = await examRepository.findById(nextExam.id);
+    if (!previousExam) throw new Error('Prüfung wurde nicht gefunden.');
+    if (resolveAllowedPointStep(previousExam) !== store.pointStep) {
+      if (!correctionEntryRepository) throw new Error('Korrekturspeicher nicht verfügbar.');
+      assertExistingScoresFitPointStep(await correctionEntryRepository.findByExam(nextExam.id), store.pointStep);
+    }
+    const previousKey = previousExam.gradingKey;
+    const gradingChanged = previousKey.type !== targetGradingKey.type ||
+      previousKey.totalPoints !== targetGradingKey.totalPoints ||
+      previousKey.errorPointsToGrade !== targetGradingKey.errorPointsToGrade ||
+      JSON.stringify(previousKey.gradeBoundaries) !== JSON.stringify(targetGradingKey.gradeBoundaries) ||
+      JSON.stringify(previousKey.roundingRule) !== JSON.stringify(targetGradingKey.roundingRule);
+    if (updateGradingKey && gradingChanged) {
       const updateResult = await updateGradingKey({
         examId: nextExam.id,
         newGradingKey: targetGradingKey,
@@ -821,6 +846,7 @@ function currentFormSnapshot(): string {
     classGroupId: store.classGroupId,
     assessmentFormat: store.assessmentFormat,
     mode: store.mode,
+    pointStep: store.pointStep,
     kind: store.kind,
     tasks: store.tasks,
     parts: store.parts,

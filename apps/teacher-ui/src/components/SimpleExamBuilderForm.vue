@@ -51,6 +51,16 @@
     </section>
 
     <section class="section tasks-section">
+      <div class="form-group">
+        <label for="simple-point-step">Punkteschrittweite</label>
+        <select id="simple-point-step" v-model.number="pointStep">
+          <option :value="1">1 Punkt</option>
+          <option :value="0.5">0,5 Punkte</option>
+          <option :value="0.1">0,1 Punkte</option>
+          <option v-if="![1, 0.5, 0.1].includes(pointStep)" :value="pointStep">{{ pointStep }} Punkte</option>
+        </select>
+        <p v-if="!pointsAreValid" class="error-message" role="alert">Aufgaben- und Kriterienpunkte müssen zur gewählten Punkteschrittweite passen.</p>
+      </div>
       <div class="section-header">
         <h2>Aufgaben</h2>
         <button @click="addTask" class="btn btn-primary btn-sm" :disabled="!canAddTask">
@@ -96,7 +106,7 @@
                 v-model.number="task.points"
                 type="number"
                 min="0"
-                step="0.5"
+                :step="pointStep"
                 class="form-input points-input"
                 @blur="validateTaskPoints(taskIndex)"
               />
@@ -173,7 +183,7 @@
                   v-model.number="criterion.points"
                   type="number"
                   min="0"
-                  step="0.5"
+                  :step="pointStep"
                   class="criterion-points-input"
                   title="Punkte für dieses Kriterium"
                   placeholder="Pkt."
@@ -323,14 +333,14 @@ import { ref, computed, reactive, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { createUuid as uuidv4 } from '@/utils/uuid';
 import type { Exams } from '@viccoboard/core';
-import { createDefaultCorrectionSheetPreset } from '@viccoboard/exams';
+import { createDefaultCorrectionSheetPreset, assertExistingScoresFitPointStep, assertExamPointStep, isPointStepValid, resolveAllowedPointStep } from '@viccoboard/exams';
 import { isExamTemplate } from '../utils/exam-school-year';
 import { useExamsBridge } from '../composables/useExamsBridge';
 import CorrectionSheetPresetForm from './CorrectionSheetPresetForm.vue';
 
 const router = useRouter();
 const route = useRoute();
-const { examRepository, getCorrectionSheetPreset, saveCorrectionSheetPreset } = useExamsBridge();
+const { examRepository, correctionEntryRepository, getCorrectionSheetPreset, saveCorrectionSheetPreset } = useExamsBridge();
 
 interface TaskDraft {
   id: string;
@@ -377,6 +387,8 @@ const errors = reactive<{
 
 const isSaving = ref(false);
 const examKind = ref<Exams.ExamKind>('exam');
+const pointStep = ref(0.5);
+const existingExam = ref<Exams.Exam>();
 const successMessage = ref('');
 const errorMessage = ref('');
 const isEditing = computed(() => !!route.params.id);
@@ -414,11 +426,18 @@ const hasValidationErrors = computed(() => {
   ) ?? false;
 });
 
+const pointsAreValid = computed(() => formData.tasks.every(task =>
+  isPointStepValid(task.points, pointStep.value) &&
+  isPointStepValid(task.bonusPoints, pointStep.value) &&
+  task.criteria.every(criterion => isPointStepValid(criterion.points, pointStep.value))
+));
+
 const canSave = computed(() => {
   return (
     formData.title.trim().length > 0 &&
     formData.tasks.length > 0 &&
     candidatesAreValid.value &&
+    pointsAreValid.value &&
     formData.tasks.every(
       task => task.title?.trim().length > 0 && task.points >= 0
     ) &&
@@ -457,6 +476,8 @@ onMounted(async () => {
       const examId = route.params.id as string;
       const exam = await examRepository.findById(examId);
       if (exam && exam.mode === 'simple') {
+        existingExam.value = exam;
+        pointStep.value = resolveAllowedPointStep(exam);
         examKind.value = isExamTemplate(exam) ? 'template' : 'exam';
         formData.title = exam.title;
         formData.description = exam.description || '';
@@ -633,13 +654,14 @@ const saveExam = async () => {
       mode: 'simple' as Exams.ExamMode,
       kind: examKind.value,
       structure: {
+        pointStep: pointStep.value,
         parts: [],
         tasks,
         allowsComments: formData.preset.showTaskComments || formData.preset.showGeneralComment,
         allowsSupportTips: false,
         totalPoints: totalPoints.value
       },
-      gradingKey: {
+      gradingKey: existingExam.value ? { ...existingExam.value.gradingKey, totalPoints: totalPoints.value } : {
         id: uuidv4(),
         name: 'default',
         type: 'percentage' as Exams.GradingKeyType,
@@ -664,8 +686,14 @@ const saveExam = async () => {
       lastModified: new Date()
     };
 
+    assertExamPointStep(examInput);
     let savedExam: Exams.Exam;
     if (isEditing.value) {
+      if (!existingExam.value) throw new Error('Prüfung wurde nicht gefunden.');
+      if (resolveAllowedPointStep(existingExam.value) !== pointStep.value) {
+        if (!correctionEntryRepository) throw new Error('Korrekturspeicher nicht verfügbar.');
+        assertExistingScoresFitPointStep(await correctionEntryRepository.findByExam(examInput.id), pointStep.value);
+      }
       await examRepository.update(examInput.id, examInput);
       savedExam = (await examRepository.findById(examInput.id)) ?? examInput;
       successMessage.value = 'Prüfung erfolgreich aktualisiert.';

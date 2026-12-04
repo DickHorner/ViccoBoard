@@ -136,6 +136,44 @@ describe('P5-3: examBuilderStore', () => {
     mockExamRepository.create.mockReset()
   })
 
+  describe('point step', () => {
+    it('allows half points by default and rejects incompatible criterion maxima without rounding', () => {
+      const store = useExamBuilderStore()
+      store.title = 'Halbe Punkte'
+      store.addTask()
+      store.addCriterion(store.tasks[0])
+      store.tasks[0].criteria[0].points = 1.5
+      store.addCriterion(store.tasks[0])
+      store.tasks[0].criteria[1].points = 2.5
+      expect(store.canSave).toBe(true)
+      expect(store.buildExam().structure.pointStep).toBe(0.5)
+      expect(store.buildExam().structure.tasks[0].points).toBe(4)
+
+      store.pointStep = 1
+      expect(store.canSave).toBe(false)
+      expect(() => store.buildExam()).toThrow('Punkteschrittweite')
+      expect(store.tasks[0].criteria[0].points).toBe(1.5)
+
+      store.pointStep = 0.5
+      store.tasks[0].criteria[1].points = 2.25
+      expect(store.canSave).toBe(false)
+      expect(store.tasks[0].criteria[1].points).toBe(2.25)
+    })
+
+    it('repairs legacy maxima and persists the selected step independently of grade rounding', () => {
+      const store = useExamBuilderStore()
+      const exam = createReusableExam()
+      exam.structure.tasks[1].criteria[0].points = 1.5
+      exam.structure.tasks[1].points = 1.5
+      exam.structure.tasks[0].points = 1.5
+      store.hydrateFromExam(exam)
+      expect(store.pointStep).toBe(0.5)
+      expect(store.buildExam().structure.pointStep).toBe(0.5)
+      expect(store.buildExam().gradingKey.roundingRule).toEqual(exam.gradingKey.roundingRule)
+      expect(store.buildExam().structure.tasks[1].criteria[0].points).toBe(1.5)
+    })
+  })
+
   describe('exam and template classification', () => {
     it('creates a regular exam by default, including empty drafts', () => {
       const store = useExamBuilderStore()

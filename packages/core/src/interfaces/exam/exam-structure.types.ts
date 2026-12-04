@@ -43,6 +43,8 @@ export enum ExamMode {
 }
 
 export interface ExamStructure {
+  /** Raw scoring increment, independent of grade rounding. */
+  pointStep?: number;
   parts: ExamPart[];
   tasks: TaskNode[];
   allowsComments: boolean;
