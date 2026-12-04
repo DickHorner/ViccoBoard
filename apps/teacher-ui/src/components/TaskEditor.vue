@@ -101,7 +101,7 @@
           v-model.number="task.points"
           type="number"
           min="0"
-          step="0.5"
+          :step="store.pointStep"
           :readonly="isPointsDerived"
           :disabled="isPointsDerived"
           :class="{ 'input-derived': isPointsDerived }"
@@ -118,7 +118,7 @@
           v-model.number="task.bonusPoints"
           type="number"
           min="0"
-          step="0.5"
+          :step="store.pointStep"
         />
       </div>
     </div>
@@ -171,7 +171,7 @@
           v-model.number="criterion.points"
           type="number"
           min="0"
-          step="0.5"
+          :step="store.pointStep"
           @input="store.recalculateTaskPoints()"
         />
         <button

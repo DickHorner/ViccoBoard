@@ -20,6 +20,7 @@ import {
   type CorrectionSessionReferenceMaps
 } from '../utils/correction-session-export.js';
 import { renderTemplate } from '../utils/template-renderer.js';
+import { assertExamPointStep, resolveAllowedPointStep } from '../utils/point-step.js';
 
 const CHAT_REF_PADDING_LENGTH = 4;
 
@@ -105,15 +106,6 @@ function buildPromptArtifacts(
   });
 }
 
-function resolveAllowedPointStep(exam: Exams.Exam): number {
-  const decimalPlaces = exam.gradingKey.roundingRule.decimalPlaces;
-  if (!Number.isFinite(decimalPlaces) || decimalPlaces <= 0) {
-    return 1;
-  }
-
-  return 1 / Math.pow(10, decimalPlaces);
-}
-
 function hasCriteria(scoringUnits: Exams.KbrCorrectionScoringUnit[]): boolean {
   return scoringUnits.some((scoringUnit) => {
     const metadata = scoringUnit.metadata;
@@ -142,6 +134,7 @@ export class ExportCorrectionSessionArtifactsUseCase {
   execute(
     input: ExportCorrectionSessionArtifactsInput
   ): ExportCorrectionSessionArtifactsResult {
+    assertExamPointStep(input.exam);
     const rulePack = resolveRulePack(input.rulePackSource, this.rulePackResolver);
     const selectedCandidates = input.candidates ?? input.exam.candidates;
 

@@ -1,4 +1,5 @@
 import { Exams } from '@viccoboard/core';
+import { resolveAllowedPointStep } from './point-step.js';
 
 import { getCorrectionRelevantTaskNodes, getRootTaskNodes } from './task-tree.js';
 
@@ -73,15 +74,6 @@ function resolveScoringTasks(
 
 function stripFormattingWhitespace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
-}
-
-function resolveAllowedPointStep(exam: Exams.Exam): number {
-  const decimalPlaces = exam.gradingKey.roundingRule.decimalPlaces;
-  if (!Number.isFinite(decimalPlaces) || decimalPlaces <= 0) {
-    return 1;
-  }
-
-  return 1 / Math.pow(10, decimalPlaces);
 }
 
 function resolveTaskPartId(

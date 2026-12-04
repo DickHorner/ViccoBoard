@@ -13,6 +13,8 @@ import {
   reviewImportedDeduction
 } from '../validators/deduction-justification.validator.js';
 
+import { assertExamPointStep, isPointStepValid, resolveAllowedPointStep } from '../utils/point-step.js';
+
 const EPSILON = 1e-6;
 
 export interface CorrectionImportSessionMap {
@@ -144,19 +146,8 @@ function assertSessionContext(
   }
 }
 
-function resolveAllowedPointStep(exam: Exams.Exam): number {
-  const decimalPlaces = exam.gradingKey.roundingRule.decimalPlaces;
-  if (!Number.isFinite(decimalPlaces) || decimalPlaces <= 0) {
-    return 1;
-  }
-
-  return 1 / Math.pow(10, decimalPlaces);
-}
-
 function assertPointStep(points: number, step: number, taskId: string): void {
-  const stepCount = points / step;
-  const distance = Math.abs(stepCount - Math.round(stepCount));
-  if (distance > EPSILON) {
+  if (!isPointStepValid(points, step)) {
     throw new Error(
       `Task "${taskId}" has points ${points}, which violates allowed point step ${step}.`
     );
@@ -322,6 +313,7 @@ export class ImportKbrCorrectionBundleUseCase {
     }
 
     const uncertainties: CorrectionImportUncertainty[] = [];
+    assertExamPointStep(exam);
     const step = resolveAllowedPointStep(exam);
     const taskById = new Map(exam.structure.tasks.map((task) => [task.id, task]));
     const evidenceById = new Map((bundle.evidence ?? []).map((evidence) => [evidence.id, evidence]));

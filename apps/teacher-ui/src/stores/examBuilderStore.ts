@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Exams as ExamsTypes } from '@viccoboard/core'
+import { assertExamPointStep, isPointStepValid, resolveAllowedPointStep } from '@viccoboard/exams'
 import { createUuid } from '../utils/uuid'
 import { isExamTemplate } from '../utils/exam-school-year'
 import { useExamsBridge } from '../composables/useExamsBridge'
@@ -242,6 +243,8 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
   const assessmentFormat = ref<ExamsTypes.ExamAssessmentFormat>('klausur')
   const mode = ref<'simple' | 'complex'>('complex')
   const kind = ref<ExamsTypes.ExamKind>('exam')
+  const pointStep = ref(0.5)
+  const existingGradingKey = ref<ExamsTypes.GradingKey>()
   const tasks = ref<TaskDraft[]>([])
   const parts = ref<PartDraft[]>([])
   const candidateGroups = ref<CandidateGroupDraft[]>([])
@@ -253,7 +256,16 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
 
   const flatTasks = computed(() => flattenTasks(tasks.value))
   const totalPoints = computed(() => tasks.value.reduce((sum, task) => sum + resolveTaskPoints(task), 0))
-  const canSave = computed(() => title.value.trim().length > 0 && tasks.value.length > 0)
+  const pointsAreValid = computed(() => {
+    const valid = (task: TaskDraft): boolean =>
+      isPointStepValid(resolveTaskPoints(task), pointStep.value) &&
+      (task.criteria.length > 0 || task.subtasks.length > 0 || isPointStepValid(task.points, pointStep.value)) &&
+      isPointStepValid(task.bonusPoints, pointStep.value) &&
+      task.criteria.every(criterion => isPointStepValid(criterion.points, pointStep.value)) &&
+      task.subtasks.every(valid)
+    return tasks.value.every(valid)
+  })
+  const canSave = computed(() => title.value.trim().length > 0 && tasks.value.length > 0 && pointsAreValid.value)
 
   const newTask = (): TaskDraft => ({
     id: createUuid(),
@@ -421,8 +433,9 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
 
   const buildExam = (): ExamsTypes.Exam => {
     const now = new Date()
+    if (!pointsAreValid.value) throw new Error('Aufgaben- und Kriterienpunkte passen nicht zur Punkteschrittweite.')
     recalculateTaskPoints()
-    return {
+    const exam: ExamsTypes.Exam = {
       id: examId.value ?? createUuid(),
       title: title.value.trim(),
       description: description.value.trim() || undefined,
@@ -432,6 +445,7 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
       kind: kind.value,
       sourceTemplateId: sourceTemplateId.value,
       structure: {
+        pointStep: pointStep.value,
         parts: parts.value.map((part, index) => ({
           id: part.id,
           name: part.name || `Part ${index + 1}`,
@@ -447,7 +461,7 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
         allowsSupportTips: false,
         totalPoints: totalPoints.value
       },
-      gradingKey: {
+      gradingKey: existingGradingKey.value ? { ...existingGradingKey.value, totalPoints: totalPoints.value } : {
         id: createUuid(),
         name: 'default',
         type: 'points' as ExamsTypes.GradingKeyType,
@@ -471,10 +485,14 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
       createdAt: createdAt.value ?? now,
       lastModified: now
     }
+    assertExamPointStep(exam)
+    return exam
   }
 
   const hydrateFromExam = (exam: ExamsTypes.Exam): void => {
     examId.value = exam.id
+    pointStep.value = resolveAllowedPointStep(exam)
+    existingGradingKey.value = exam.gradingKey
     isEditing.value = true
     createdAt.value = exam.createdAt
     sourceTemplateId.value = exam.sourceTemplateId
@@ -576,6 +594,8 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
 
   const reset = (): void => {
     examId.value = undefined
+    pointStep.value = 0.5
+    existingGradingKey.value = undefined
     isEditing.value = false
     createdAt.value = null
     sourceTemplateId.value = undefined
@@ -607,6 +627,8 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
     examId,
     sourceTemplateId,
     flatTasks,
+    pointStep,
+    pointsAreValid,
     totalPoints,
     canSave,
     setMode,

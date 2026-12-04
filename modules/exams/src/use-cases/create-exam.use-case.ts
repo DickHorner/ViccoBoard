@@ -8,6 +8,7 @@ export function createExamPayload(title: string): Exams.Exam {
     assessmentFormat: 'klausur',
     mode: Exams.ExamMode.Simple,
     structure: {
+      pointStep: 0.5,
       parts: [],
       tasks: [],
       allowsComments: false,
