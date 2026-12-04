@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Exams as ExamsTypes } from '@viccoboard/core'
-import { assertExamPointStep, isPointStepValid, resolveAllowedPointStep } from '@viccoboard/exams'
+import { assertExamPointStep, assertExistingScoresFitPointStep, isPointStepValid, resolveAllowedPointStep } from '@viccoboard/exams'
 import { createUuid } from '../utils/uuid'
 import { isExamTemplate } from '../utils/exam-school-year'
 import { useExamsBridge } from '../composables/useExamsBridge'
@@ -550,7 +550,7 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
 
   const saveExam = async (): Promise<void> => {
     const router = useRouter()
-    const { examRepository } = useExamsBridge()
+    const { examRepository, correctionEntryRepository } = useExamsBridge()
     const { success, error: showError } = useToast()
 
     if (!canSave.value) {
@@ -558,9 +558,15 @@ export const useExamBuilderStore = defineStore('examBuilder', () => {
       return
     }
 
-    const exam = buildExam()
     try {
+      const exam = buildExam()
       if (isEditing.value && examId.value) {
+        const previous = await examRepository?.findById(examId.value)
+        if (!previous) throw new Error('Prüfung wurde nicht gefunden.')
+        if (resolveAllowedPointStep(previous) !== pointStep.value) {
+          if (!correctionEntryRepository) throw new Error('Korrekturspeicher nicht verfügbar.')
+          assertExistingScoresFitPointStep(await correctionEntryRepository.findByExam(examId.value), pointStep.value)
+        }
         await examRepository?.update(examId.value, exam)
         success('Prüfung aktualisiert.')
       } else {

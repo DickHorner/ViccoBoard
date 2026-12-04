@@ -18,7 +18,7 @@ export function resolveAllowedPointStep(exam: Exams.Exam): number {
   if (Number.isFinite(decimals) && decimals > 0) {
     return 1 / Math.pow(10, decimals);
   }
-  const maxima = exam.structure.tasks.flatMap(task => [task.points, ...task.criteria.map(criterion => criterion.points)]);
+  const maxima = exam.structure.tasks.flatMap(task => [task.points, task.bonusPoints ?? 0, ...task.criteria.map(criterion => criterion.points)]);
   return maxima.some(points => !isPointStepValid(points, 1)) ? 0.5 : 1;
 }
 
