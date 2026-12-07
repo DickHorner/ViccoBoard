@@ -60,6 +60,47 @@ describe('UpdateGradingKeyUseCase Integration Tests (#324)', () => {
     await storage.close();
   });
 
+  it('recalculates a stored grade with the existing rounding rule without changing awarded points', async () => {
+    const key: Exams.GradingKey = {
+      ...initialGradingKey,
+      totalPoints: 124.5,
+      gradeBoundaries: [
+        { grade: '1', minPercentage: 96, maxPercentage: 100, displayValue: '1' },
+        { grade: '2', minPercentage: 0, maxPercentage: 96, displayValue: '2' }
+      ],
+      roundingRule: { type: 'nearest', decimalPlaces: 0 }
+    };
+    const exam = await examRepo.create({
+      title: 'Rounding regression',
+      assessmentFormat: 'test',
+      mode: Exams.ExamMode.Simple,
+      structure: { parts: [], tasks: [], allowsComments: true, allowsSupportTips: false, totalPoints: 124.5 },
+      gradingKey: key,
+      printPresets: [],
+      candidates: [],
+      candidateGroups: [],
+      status: 'in-progress'
+    });
+    const correction = await recordCorrectionUseCase.execute({
+      examId: exam.id,
+      candidateId: 'c1',
+      taskScores: [{ taskId: 't1', points: 119.5, maxPoints: 124.5, timestamp: new Date() }]
+    });
+    expect(correction.totalGrade).toBe('1');
+    expect(correction.percentageScore).toBe(96);
+
+    // Reproduce a correction persisted by the previous calculation.
+    await correctionRepo.update(correction.id, { totalGrade: '2', percentageScore: 119.5 / 124.5 * 100 });
+    const before = await correctionRepo.findById(correction.id);
+    const result = await updateGradingKeyUseCase.execute({ examId: exam.id, newGradingKey: key });
+    const after = await correctionRepo.findById(correction.id);
+    expect(result.affectedCorrectionsCount).toBe(1);
+    expect(after?.totalGrade).toBe('1');
+    expect(after?.percentageScore).toBe(96);
+    expect(after?.totalPoints).toBe(119.5);
+    expect(after?.taskScores).toEqual(before?.taskScores);
+  });
+
   it('should update grading key post-correction and recalculate affected grades persistently without data loss', async () => {
     // 1. Create initial exam
     const exam = await examRepo.create({

@@ -18,14 +18,15 @@ export class GradingKeyService {
       ? Math.max(0, (gradingKey.totalPoints || 0) - points)
       : points;
 
-    const percentage = gradingKey.totalPoints > 0
+    const rawPercentage = gradingKey.totalPoints > 0
       ? (effectivePoints / gradingKey.totalPoints) * 100
       : 0;
+    const percentage = this.applyRounding(rawPercentage, gradingKey.roundingRule);
     const isPerfectScore = gradingKey.totalPoints > 0 && effectivePoints === gradingKey.totalPoints;
 
     if (!gradingKey.gradeBoundaries || gradingKey.gradeBoundaries.length === 0) {
       const fallbackGrade = Number.isFinite(percentage)
-        ? Number(percentage.toFixed(2))
+        ? gradingKey.roundingRule.type === 'none' ? Number(percentage.toFixed(2)) : percentage
         : effectivePoints;
       return { grade: fallbackGrade, percentage };
     }
@@ -35,9 +36,9 @@ export class GradingKeyService {
       if (gradingKey.type === Exams.GradingKeyType.Percentage || isErrorPoints) {
         const minPct = b.minPercentage ?? (b.minPoints !== undefined && gradingKey.totalPoints > 0 ? (b.minPoints / gradingKey.totalPoints) * 100 : 0);
         const maxPct = b.maxPercentage ?? (b.maxPoints !== undefined && gradingKey.totalPoints > 0 ? (b.maxPoints / gradingKey.totalPoints) * 100 : 100);
-        // Explicit upper bounds are exclusive, except for the full-score cap at 100%.
+        // Explicit upper bounds are exclusive, except for the rounded percentage cap at 100%.
         return b.maxPercentage !== undefined || b.maxPoints !== undefined
-          ? percentage >= minPct && (percentage < maxPct || (isPerfectScore && maxPct === 100))
+          ? percentage >= minPct && (percentage < maxPct || (percentage === 100 && maxPct === 100))
           : percentage >= minPct && percentage <= maxPct;
       } else if (gradingKey.type === Exams.GradingKeyType.Points) {
         const minPts = b.minPoints ?? (b.minPercentage !== undefined ? (b.minPercentage / 100) * gradingKey.totalPoints : 0);

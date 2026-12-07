@@ -102,6 +102,51 @@ describe('GradingKeyService', () => {
       expect(GradingKeyService.calculateGrade(32, key).grade).toBe('6');
     });
 
+    it.each([
+      [95.49, 95, '2'],
+      [95.5, 96, '1'],
+      [95.98, 96, '1'],
+      [99.98, 100, '1'],
+      [100, 100, '1']
+    ] as const)('rounds %s percent before matching the Sek I boundary', (points, percentage, grade) => {
+      const key: Exams.GradingKey = {
+        ...gradingKey,
+        gradeBoundaries: GradingKeyService.generatePercentageBoundaries(GERMAN_1_6_PRESET),
+        roundingRule: GERMAN_1_6_PRESET.defaultRounding
+      };
+      expect(GradingKeyService.calculateGrade(points, key)).toEqual({ grade, percentage });
+    });
+
+    it.each([
+      ['up', 0, 96, '1'],
+      ['down', 0, 95, '2'],
+      ['nearest', 1, 96, '1'],
+      ['nearest', 2, 95.98, '2'],
+      ['none', 0, 95.98, '2']
+    ] as const)('honors %s rounding with %s decimal places', (type, decimalPlaces, percentage, grade) => {
+      const key: Exams.GradingKey = {
+        ...gradingKey,
+        gradeBoundaries: GradingKeyService.generatePercentageBoundaries(GERMAN_1_6_PRESET),
+        roundingRule: { type, decimalPlaces }
+      };
+      const result = GradingKeyService.calculateGrade(95.98, key);
+      expect(result.grade).toBe(grade);
+      expect(result.percentage).toBeCloseTo(percentage, 8);
+    });
+
+    it('does not round raw points for explicit points-based boundaries', () => {
+      const key: Exams.GradingKey = {
+        ...gradingKey,
+        type: Exams.GradingKeyType.Points,
+        gradeBoundaries: [
+          { grade: 1, minPoints: 96, displayValue: '1' },
+          { grade: 2, minPoints: 0, displayValue: '2' }
+        ],
+        roundingRule: { type: 'nearest', decimalPlaces: 0 }
+      };
+      expect(GradingKeyService.calculateGrade(95.98, key)).toEqual({ grade: '2', percentage: 96 });
+    });
+
     it('should handle boundary cases correctly', () => {
       // Exactly at 92 should be grade 1
       const at92 = GradingKeyService.calculateGrade(92, gradingKey);

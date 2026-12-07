@@ -87,7 +87,7 @@
               <span class="total-points">{{ getTotalPoints(candidate.id) }}</span>
             </td>
             <td class="sticky-col percent-col">
-              <span class="percentage">{{ getPercentage(candidate.id).toFixed(1) }}%</span>
+              <span class="percentage">{{ getPercentage(candidate.id).toLocaleString('de-DE', { maximumFractionDigits: exam.gradingKey.roundingRule.type === 'none' ? 2 : exam.gradingKey.roundingRule.decimalPlaces }) }}%</span>
             </td>
             <td class="sticky-col grade-col">
               <span :class="['grade-badge', `grade-${getGrade(candidate.id)}`]">
@@ -201,6 +201,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Exams } from '@viccoboard/core';
+import { GradingKeyService } from '@viccoboard/exams';
 
 interface Props {
   exam: Exams.Exam;
@@ -289,9 +290,7 @@ const getTotalPoints = (candidateId: string): number => {
 };
 
 const getPercentage = (candidateId: string): number => {
-  const total = getTotalPoints(candidateId);
-  if (props.exam.gradingKey.totalPoints === 0) return 0;
-  return (total / props.exam.gradingKey.totalPoints) * 100;
+  return GradingKeyService.calculateGrade(getTotalPoints(candidateId), props.exam.gradingKey).percentage;
 };
 
 const getGrade = (candidateId: string): string => {

@@ -94,7 +94,7 @@ export class RecordCorrectionUseCase {
     if (existing) {
       await this.correctionRepo.update(correction.id, correction);
     } else {
-      await this.correctionRepo.create(correction);
+      await this.correctionRepo.createEntry(correction);
     }
 
     return correction;
