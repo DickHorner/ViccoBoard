@@ -12,6 +12,12 @@
 import { setActivePinia, createPinia } from 'pinia'
 import type { Exams as ExamsTypes } from '@viccoboard/core'
 
+// Resolve the real scoring helpers without loading the ESM workspace barrel in Jest.
+jest.mock('@viccoboard/exams', () =>
+  jest.requireActual('../../../modules/exams/src/utils/point-step'),
+  { virtual: true }
+)
+
 // Mock vue-router before importing store
 jest.mock('vue-router', () => ({
   useRouter: () => ({ push: jest.fn() }),

@@ -94,6 +94,8 @@ describe('RecordCorrectionUseCase', () => {
     // Verify persisted
     const persisted = await correctionRepo.findByExamAndCandidate(exam.id, candidateId);
     expect(persisted).not.toBeNull();
+    expect(persisted?.id).toBe(result.id);
+    expect(await correctionRepo.findById(result.id)).not.toBeNull();
     expect(persisted?.totalPoints).toBe(40);
   });
 
