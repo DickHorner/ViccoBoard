@@ -108,7 +108,7 @@ describe('GradingKeyService', () => {
       [95.98, 96, '1'],
       [99.98, 100, '1'],
       [100, 100, '1']
-    ])('rounds %s percent before matching the Sek I boundary', (points, percentage, grade) => {
+    ] as const)('rounds %s percent before matching the Sek I boundary', (points, percentage, grade) => {
       const key: Exams.GradingKey = {
         ...gradingKey,
         gradeBoundaries: GradingKeyService.generatePercentageBoundaries(GERMAN_1_6_PRESET),
