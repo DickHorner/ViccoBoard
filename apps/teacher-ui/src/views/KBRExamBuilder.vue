@@ -374,6 +374,15 @@
               <option value="none">Keine Rundung</option>
             </select>
           </div>
+          <div v-if="roundingRuleType !== 'none'" class="form-group">
+            <label for="grading-decimal-places">Nachkommastellen der Prozentwerte</label>
+            <select id="grading-decimal-places" v-model.number="roundingDecimalPlaces">
+              <option :value="0">0 (ganze Prozent)</option>
+              <option :value="1">1</option>
+              <option :value="2">2</option>
+              <option v-if="![0, 1, 2].includes(roundingDecimalPlaces)" :value="roundingDecimalPlaces">{{ roundingDecimalPlaces }}</option>
+            </select>
+          </div>
         </div>
         <div v-if="selectedGradingPresetDescription" class="grading-preset-hint">
           {{ selectedGradingPresetDescription }}
@@ -500,6 +509,7 @@ const allowsComments = ref(false);
 const allowsSupportTips = ref(false);
 const gradingKeyType = ref<Exams.GradingKeyType>(Exams.GradingKeyType.Points);
 const roundingRuleType = ref<Exams.RoundingRule['type']>('nearest');
+const roundingDecimalPlaces = ref(0);
 const gradeBoundaries = ref<Exams.GradeBoundary[]>([]);
 const gradingKeyHistory = ref<Exams.GradingKeyChange[]>([]);
 const isModifiedAfterCorrection = ref(false);
@@ -692,6 +702,7 @@ const applySelectedGradingPreset = () => {
   gradeBoundaries.value = GradingKeyService.generatePercentageBoundaries(selectedPreset);
   gradingKeyType.value = Exams.GradingKeyType.Percentage;
   roundingRuleType.value = selectedPreset.defaultRounding.type;
+  roundingDecimalPlaces.value = selectedPreset.defaultRounding.decimalPlaces;
 };
 
 const handleRevertGradingKey = async () => {
@@ -701,6 +712,7 @@ const handleRevertGradingKey = async () => {
     if (result) {
       gradingKeyType.value = result.exam.gradingKey.type;
       roundingRuleType.value = result.exam.gradingKey.roundingRule.type;
+      roundingDecimalPlaces.value = result.exam.gradingKey.roundingRule.decimalPlaces;
       gradeBoundaries.value = result.exam.gradingKey.gradeBoundaries;
       selectedGradingPresetId.value = matchPresetByBoundaries(result.exam.gradingKey.gradeBoundaries);
       gradingKeyHistory.value = (result.exam.gradingKey.history as Exams.GradingKeyChange[]) || [];
@@ -725,8 +737,8 @@ async function persistExam(): Promise<Exams.Exam> {
     totalPoints: store.totalPoints,
     gradeBoundaries: gradeBoundaries.value,
     roundingRule: {
-      ...builtExam.gradingKey.roundingRule,
-      type: roundingRuleType.value
+      type: roundingRuleType.value,
+      decimalPlaces: roundingDecimalPlaces.value
     },
     errorPointsToGrade: isErrorPoints
   };
@@ -755,9 +767,10 @@ async function persistExam(): Promise<Exams.Exam> {
   if (isEditing.value) {
     const previousExam = await examRepository.findById(nextExam.id);
     if (!previousExam) throw new Error('Prüfung wurde nicht gefunden.');
+    if (!correctionEntryRepository) throw new Error('Korrekturspeicher nicht verfügbar.');
+    const corrections = await correctionEntryRepository.findByExam(nextExam.id);
     if (resolveAllowedPointStep(previousExam) !== store.pointStep) {
-      if (!correctionEntryRepository) throw new Error('Korrekturspeicher nicht verfügbar.');
-      assertExistingScoresFitPointStep(await correctionEntryRepository.findByExam(nextExam.id), store.pointStep);
+      assertExistingScoresFitPointStep(corrections, store.pointStep);
     }
     const previousKey = previousExam.gradingKey;
     const gradingChanged = previousKey.type !== targetGradingKey.type ||
@@ -765,11 +778,15 @@ async function persistExam(): Promise<Exams.Exam> {
       previousKey.errorPointsToGrade !== targetGradingKey.errorPointsToGrade ||
       JSON.stringify(previousKey.gradeBoundaries) !== JSON.stringify(targetGradingKey.gradeBoundaries) ||
       JSON.stringify(previousKey.roundingRule) !== JSON.stringify(targetGradingKey.roundingRule);
-    if (updateGradingKey && gradingChanged) {
+    const gradesNeedRecalculation = corrections.some(correction => {
+      const result = GradingKeyService.calculateGrade(correction.totalPoints, targetGradingKey);
+      return String(correction.totalGrade) !== String(result.grade) || correction.percentageScore !== result.percentage;
+    });
+    if (updateGradingKey && (gradingChanged || gradesNeedRecalculation)) {
       const updateResult = await updateGradingKey({
         examId: nextExam.id,
         newGradingKey: targetGradingKey,
-        reason: 'Notenschlüssel im Builder angepasst'
+        reason: gradingChanged ? 'Notenschlüssel im Builder angepasst' : 'Bewertungen nach Rundungsregel neu berechnet'
       });
       nextExam.gradingKey = updateResult.exam.gradingKey;
       if (updateResult.affectedCorrectionsCount > 0) {
@@ -857,6 +874,7 @@ function currentFormSnapshot(): string {
     allowsSupportTips: allowsSupportTips.value,
     gradingKeyType: gradingKeyType.value,
     roundingRuleType: roundingRuleType.value,
+    roundingDecimalPlaces: roundingDecimalPlaces.value,
     gradeBoundaries: gradeBoundaries.value,
     examStatus: examStatus.value,
     printPresets: printPresets.value
@@ -899,6 +917,7 @@ onMounted(async () => {
       allowsSupportTips.value = loaded.structure.allowsSupportTips;
       gradingKeyType.value = loaded.gradingKey.type;
       roundingRuleType.value = loaded.gradingKey.roundingRule.type;
+      roundingDecimalPlaces.value = loaded.gradingKey.roundingRule.decimalPlaces;
       gradeBoundaries.value = loaded.gradingKey.gradeBoundaries;
       gradingKeyHistory.value = (loaded.gradingKey.history as Exams.GradingKeyChange[]) || [];
       isModifiedAfterCorrection.value = loaded.gradingKey.modifiedAfterCorrection || false;
@@ -917,6 +936,7 @@ onMounted(async () => {
   allowsSupportTips.value = false;
   gradingKeyType.value = Exams.GradingKeyType.Points;
   roundingRuleType.value = 'nearest';
+  roundingDecimalPlaces.value = 0;
   gradeBoundaries.value = [];
   selectedGradingPresetId.value = '';
   examStatus.value = 'draft';

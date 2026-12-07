@@ -201,7 +201,7 @@
               </div>
               <div class="score-item">
                 <label>Prozent</label>
-                <span class="score-value">{{ percentageScore.toFixed(1) }}%</span>
+                <span class="score-value">{{ percentageScore.toLocaleString('de-DE', { maximumFractionDigits: exam.gradingKey.roundingRule.type === 'none' ? 2 : exam.gradingKey.roundingRule.decimalPlaces }) }}%</span>
               </div>
               <div class="score-item highlight">
                 <label>Note</label>
@@ -396,15 +396,11 @@ const totalPoints = computed(() => {
   }, 0);
 });
 
-const percentageScore = computed(() => {
-  if (!exam.value || exam.value.gradingKey.totalPoints === 0) return 0;
-  return (totalPoints.value / exam.value.gradingKey.totalPoints) * 100;
-});
-
-const currentGrade = computed(() => {
-  if (!exam.value) return 'k. A.';
-  return GradingKeyService.calculateGrade(totalPoints.value, exam.value.gradingKey).grade;
-});
+const gradeResult = computed(() =>
+  exam.value ? GradingKeyService.calculateGrade(totalPoints.value, exam.value.gradingKey) : undefined
+);
+const percentageScore = computed(() => gradeResult.value?.percentage ?? 0);
+const currentGrade = computed(() => gradeResult.value?.grade ?? 'k. A.');
 
 const pointsToNextGrade = computed(() => {
   if (!exam.value) return 0;
